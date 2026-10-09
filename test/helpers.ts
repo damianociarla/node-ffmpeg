@@ -57,6 +57,14 @@ export const metadata: MediaMetadata = {
   raw: {},
 };
 
-export function createVideo(overrides: Partial<ResolvedSettings> = {}): Video {
-  return new Video(input, { ...settings, ...overrides }, configuration, structuredClone(metadata));
+export function createVideo(
+  overrides: Partial<ResolvedSettings> = {},
+  filePath: string = input,
+): Video {
+  return new Video(
+    filePath,
+    { ...settings, ...overrides },
+    configuration,
+    structuredClone(metadata),
+  );
 }

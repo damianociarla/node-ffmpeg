@@ -17,7 +17,14 @@ import type {
   ResolvedSettings,
   WatermarkSettings,
 } from './types.js';
-import { asBitrate, assertSafeOutput, durationToSeconds, ffmpegColor, gcd } from './utils.js';
+import {
+  asBitrate,
+  assertSafeOutput,
+  durationToSeconds,
+  ffmpegColor,
+  gcd,
+  isRemoteInput,
+} from './utils.js';
 import { effectiveDuration, ProgressStreamParser } from './progress.js';
 
 export { effectiveDuration, parseProgress, ProgressStreamParser } from './progress.js';
@@ -333,6 +340,14 @@ export class Video extends EventEmitter<VideoEvents> {
     return this;
   }
 
+  /** Primary input arguments, including remote-input protocol options such as `-headers`. */
+  private primaryInputArgs(): string[] {
+    const headers = this.settings.headers;
+    if (headers && isRemoteInput(this.file_path))
+      return ['-headers', headers, '-i', this.file_path];
+    return ['-i', this.file_path];
+  }
+
   private resolveWatermark(
     watermarkPath: string,
     settings: WatermarkSettings,
@@ -397,8 +412,7 @@ export class Video extends EventEmitter<VideoEvents> {
           args: [
             this.settings.overwrite ? '-y' : '-n',
             '-hide_banner',
-            '-i',
-            this.file_path,
+            ...this.primaryInputArgs(),
             '-vn',
             '-ar',
             '44100',
@@ -522,7 +536,14 @@ export class Video extends EventEmitter<VideoEvents> {
       allInputs.push(video.watermark.path);
       filters.push(`[0:v][${watermarkInput}:v]overlay=${video.watermark.overlay}`);
     }
-    for (const input of allInputs) args.push('-i', input);
+    for (const input of allInputs) {
+      // `-headers` is a protocol option of hierarchical inputs and must precede `-i`;
+      // local files reject it as an unknown option.
+      if (this.settings.headers && isRemoteInput(input)) {
+        args.push('-headers', this.settings.headers);
+      }
+      args.push('-i', input);
+    }
     filters.push(...builder.filtersComplex);
 
     if (video?.disabled) args.push('-vn');
@@ -670,7 +691,7 @@ export class Video extends EventEmitter<VideoEvents> {
     if (settings.start_time !== undefined && settings.start_time !== null) {
       args.push('-ss', String(numericTime(settings.start_time, 'start_time', true)));
     }
-    args.push('-i', this.file_path);
+    args.push(...this.primaryInputArgs());
     if (settings.duration_time !== undefined && settings.duration_time !== null) {
       args.push('-t', String(numericTime(settings.duration_time, 'duration_time', false)));
     }

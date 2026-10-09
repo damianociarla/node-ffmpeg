@@ -6,6 +6,7 @@ import {
   ffmpegColor,
   formatDuration,
   gcd,
+  httpHeaders,
   isRemoteInput,
   parseRate,
   parseRatio,
@@ -39,6 +40,7 @@ describe('settings resolution', () => {
           overwrite: true,
           ffmpegPath: '/opt/bin/ffmpeg',
           ffprobePath: '/custom/ffprobe',
+          headers: { Authorization: 'Bearer token-123', 'X-Test': 'a b' },
           cwd: '/tmp',
           env,
           signal: controller.signal,
@@ -52,6 +54,7 @@ describe('settings resolution', () => {
       overwrite: true,
       ffmpegPath: '/opt/bin/ffmpeg',
       ffprobePath: '/custom/ffprobe',
+      headers: 'Authorization: Bearer token-123\r\nX-Test: a b\r\n',
       cwd: '/tmp',
       env,
       signal: controller.signal,
@@ -103,6 +106,21 @@ describe('settings resolution', () => {
     expect(() => resolveSettings(invalid as never, defaults)).toThrow();
   });
 
+  it.each([
+    { headers: 42 },
+    { headers: null },
+    { headers: [] },
+    { headers: {} },
+    { headers: '' },
+    { headers: '   ' },
+    { headers: { 'Bad Name': 'value' } },
+    { headers: { 'X\r\nInjected': 'value' } },
+    { headers: { Authorization: 'Bearer x\r\nX-Extra: smuggled' } },
+    { headers: { Authorization: 42 } },
+  ])('rejects invalid header setting %o', (invalid) => {
+    expect(() => resolveSettings(invalid as never, defaults)).toThrow();
+  });
+
   it('rejects a non-object settings container', () => {
     expect(() => resolveSettings(null as never, defaults)).toThrow(
       expect.objectContaining({ code: 123 }),
@@ -123,6 +141,36 @@ describe('settings resolution', () => {
         defaults,
       ),
     ).toThrow(expect.objectContaining({ code: 123 }));
+  });
+});
+
+describe('http header normalization', () => {
+  it('serializes a record into CRLF-terminated FFmpeg header lines', () => {
+    expect(httpHeaders({ Authorization: 'Bearer token-123', 'X-Empty': '' })).toBe(
+      'Authorization: Bearer token-123\r\nX-Empty: \r\n',
+    );
+  });
+
+  it('terminates raw strings with CRLF and leaves formatted values untouched', () => {
+    expect(httpHeaders('Authorization: Bearer token')).toBe('Authorization: Bearer token\r\n');
+    expect(httpHeaders('A: 1\r\nB: 2\r\n')).toBe('A: 1\r\nB: 2\r\n');
+  });
+
+  it.each([
+    '',
+    '   ',
+    null,
+    undefined,
+    42,
+    [],
+    {},
+    { 'Bad Name': 'value' },
+    { '': 'value' },
+    { Authorization: 'Bearer x\r\nX-Smuggled: yes' },
+    { Authorization: 'Bearer x\nX-Smuggled: yes' },
+    { Authorization: 42 },
+  ])('rejects invalid header value %o', (invalid) => {
+    expect(() => httpHeaders(invalid)).toThrow();
   });
 });
 

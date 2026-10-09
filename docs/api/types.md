@@ -109,6 +109,7 @@ optional `stderr` and `cause` diagnostics.
 |  123 | Invalid setting value or container                   |
 |  124 | Output path could be interpreted as an FFmpeg option |
 |  125 | Unsafe or invalid FFmpeg color expression            |
+|  126 | Invalid HTTP header name or value                    |
 
 Operational validation errors from terminal methods reject their Promise or reach their callback.
 Input/settings validation in `ffmpeg()`, `new ffmpeg()`, `create()` and `client.open()`, plus setter
