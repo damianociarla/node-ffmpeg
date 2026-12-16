@@ -30,6 +30,7 @@ const definitions = {
   invalid_option_value: [123, 'The value supplied for option "%s" is invalid'],
   unsafe_output_path: [124, 'The output path "%s" is unsafe because it begins with "-"'],
   invalid_color: [125, 'The FFmpeg color "%s" is invalid'],
+  invalid_header: [126, 'The HTTP header "%s" is invalid'],
 } as const;
 
 export type ErrorName = keyof typeof definitions;

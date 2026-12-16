@@ -7,7 +7,7 @@ import type {
   MediaMetadata,
   ResolvedSettings,
 } from './types.js';
-import { formatDuration, gcd, parseRate, parseRatio } from './utils.js';
+import { formatDuration, gcd, isRemoteInput, parseRate, parseRatio } from './utils.js';
 import { runOwnedTasks } from './owned-tasks.js';
 
 function unique(values: string[]): string[] {
@@ -67,21 +67,20 @@ export async function probeMedia(
   input: string,
   settings: ResolvedSettings,
 ): Promise<MediaMetadata> {
-  const result = await runProcess(
-    settings.ffprobePath,
-    [
-      '-v',
-      'error',
-      '-print_format',
-      'json',
-      '-show_format',
-      '-show_streams',
-      '-show_chapters',
-      input,
-    ],
-    settings,
-    { stdout: 'full' },
-  );
+  const args = [
+    '-v',
+    'error',
+    '-print_format',
+    'json',
+    '-show_format',
+    '-show_streams',
+    '-show_chapters',
+  ];
+  // `-headers` is a protocol option of hierarchical inputs and must precede the input;
+  // local files reject it as an unknown option.
+  if (settings.headers && isRemoteInput(input)) args.push('-headers', settings.headers);
+  args.push(input);
+  const result = await runProcess(settings.ffprobePath, args, settings, { stdout: 'full' });
 
   let raw: FfprobeResult;
   try {

@@ -23,8 +23,28 @@ const video = await ffmpeg(input, {
 | `timeout`     | `0`       | Maximum operation time in milliseconds; zero disables it |
 | `maxBuffer`   | 16 MiB    | Conversion output tail and maximum complete probe output |
 | `signal`      | —         | AbortSignal for probes and conversions                   |
+| `headers`     | —         | HTTP headers for hierarchical remote inputs              |
 | `encoding`    | `utf8`    | Process output encoding                                  |
 | `cwd`, `env`  | inherited | Child working directory and environment                  |
+
+## Remote inputs and HTTP headers
+
+Hierarchical URLs can be opened with HTTP headers such as a Bearer token:
+
+```ts
+const video = await ffmpeg('https://example.com/media/master.m3u8', {
+  headers: { Authorization: 'Bearer <token>' },
+});
+```
+
+`headers` also accepts a raw FFmpeg `-headers` value whose lines end with CRLF. The headers are sent
+by the ffprobe initialization of the URL and by every conversion of the media, and they apply to
+remote inputs only. A `createClient` context can fix headers for every media it opens:
+
+```ts
+const client = await createClient({ headers: { Authorization: `Bearer ${token}` } });
+const video = await client.open(url, { headers: { Authorization: `Bearer ${mediaToken}` } });
+```
 
 ## Global executable paths
 
@@ -44,8 +64,9 @@ output exceeds `maxBuffer`.
 
 `createClient(settings)` creates an isolated, reusable FFmpeg context. It inspects formats and
 encoders once; every `client.open(input, settings)` then runs only ffprobe. Per-open settings are
-limited to `encoding`, `timeout`, `maxBuffer`, `overwrite`, and `signal`. Executable paths, `cwd`, and
-`env` stay fixed so the cached capabilities always describe the processes that will be launched.
+limited to `encoding`, `timeout`, `maxBuffer`, `overwrite`, `signal`, and `headers`. Executable
+paths, `cwd`, and `env` stay fixed so the cached capabilities always describe the processes that
+will be launched.
 
 The signal passed to `createClient` controls the client lifetime. Aborting it cancels every active
 open or conversion from that client. A signal passed to `open` cancels only that media operation.

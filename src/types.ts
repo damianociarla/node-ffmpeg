@@ -13,6 +13,13 @@ export interface FfmpegSettings {
   overwrite?: boolean;
   /** Abort an active probe or conversion. */
   signal?: AbortSignal;
+  /**
+   * HTTP headers sent with hierarchical remote inputs (HTTP, HTTPS, RTSP), for example
+   * `Authorization: Bearer <token>`. Accepts a record such as
+   * `{ Authorization: 'Bearer <token>' }` or a raw FFmpeg `-headers` value whose lines end
+   * with CRLF. Headers apply to ffprobe initialization and every conversion of the media.
+   */
+  headers?: string | Record<string, string>;
   cwd?: string;
   env?: NodeJS.ProcessEnv;
 }
@@ -24,6 +31,8 @@ export interface ResolvedSettings {
   ffmpegPath: string;
   ffprobePath: string;
   overwrite: boolean;
+  /** Normalized, CRLF-terminated FFmpeg `-headers` value for remote inputs. */
+  headers?: string;
   signal?: AbortSignal;
   cwd?: string;
   env?: NodeJS.ProcessEnv;
@@ -32,7 +41,7 @@ export interface ResolvedSettings {
 /** Settings that may vary for each media opened through an FfmpegClient. */
 export type FfmpegOperationSettings = Pick<
   FfmpegSettings,
-  'encoding' | 'timeout' | 'maxBuffer' | 'overwrite' | 'signal'
+  'encoding' | 'timeout' | 'maxBuffer' | 'overwrite' | 'signal' | 'headers'
 >;
 
 export interface FfmpegConfiguration {

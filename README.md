@@ -80,8 +80,8 @@ const video = await client.open('/media/input.mp4');
 ```
 
 Client executable paths, environment, and working directory are snapshotted at creation. Per-open
-settings may adjust timeout, buffering, overwrite behavior, encoding, and cancellation without
-invalidating the cached capabilities.
+settings may adjust timeout, buffering, overwrite behavior, encoding, remote-input headers, and
+cancellation without invalidating the cached capabilities.
 
 ## Executable paths
 
@@ -106,6 +106,28 @@ executable is inferred. Hierarchical URLs such as HTTP, HTTPS, and RTSP are acce
 supported by the installed FFmpeg build. Non-hierarchical virtual inputs, stdin (`-`), and Node.js
 streams are not supported as primary inputs because initialization probes the source first.
 
+## Remote inputs and HTTP headers
+
+Hierarchical inputs can be opened with custom HTTP headers, for example a Bearer token:
+
+```ts
+const video = await ffmpeg('https://example.com/media/master.m3u8', {
+  headers: { Authorization: 'Bearer <token>' },
+});
+```
+
+`headers` accepts a record or a raw FFmpeg `-headers` value whose lines end with CRLF:
+
+```ts
+await ffmpeg(url, { headers: 'Authorization: Bearer <token>\r\nReferer: https://example.com\r\n' });
+```
+
+The headers are sent by the ffprobe initialization of the URL and by every conversion, audio
+extraction, and frame extraction of the media. They apply to remote inputs only, because FFmpeg
+rejects the protocol option for local files. Header names must be valid HTTP tokens and values must
+not contain line breaks. A client can also fix headers for every media it opens, and `client.open()`
+may override them per media.
+
 ## Settings
 
 | Setting       | Default   | Meaning                                                  |
@@ -116,6 +138,7 @@ streams are not supported as primary inputs because initialization probes the so
 | `overwrite`   | `false`   | Use `-y`; otherwise `-n` prevents interactive hangs      |
 | `ffmpegPath`  | `ffmpeg`  | FFmpeg executable                                        |
 | `ffprobePath` | `ffprobe` | ffprobe executable                                       |
+| `headers`     | —         | HTTP headers for hierarchical remote inputs              |
 | `signal`      | —         | `AbortSignal` used to cancel an operation                |
 | `cwd`, `env`  | inherited | Child-process working directory and environment          |
 
@@ -219,6 +242,9 @@ release summary.
 FFmpeg processes untrusted and highly complex media. Keep the system FFmpeg build patched, apply
 resource limits appropriate to your service, and see [SECURITY.md](SECURITY.md) before accepting
 untrusted input.
+
+Header values such as Bearer tokens become part of the spawned command line and the `start` event
+command string, so avoid logging those where the token would be exposed.
 
 ## License
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Added a `headers` setting for hierarchical remote inputs that forwards FFmpeg's `-headers`
+  protocol option to the ffprobe initialization and to every conversion, audio extraction, and
+  frame extraction of the media
+- Accepted header records such as `{ Authorization: 'Bearer <token>' }` and raw CRLF-terminated
+  FFmpeg header strings, with HTTP token name validation and line-break injection protection
+- Allowed `client.open()` to override headers per media while a `createClient` context fixes them
+  for every media it opens
+- Added stable numeric error `126` for invalid HTTP header names or values
+
 ## 1.1.3 - 2026-08-21
 
 ### Testing and supply-chain hardening

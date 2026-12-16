@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import ffmpeg, { create, createClient, FfmpegError, parseProgress } from '../src/index.js';
+import type { FfmpegSettings } from '../src/index.js';
 
 const fixtures = resolve(import.meta.dirname, 'fixtures');
 const input = join(fixtures, 'input video.mp4');
@@ -199,6 +200,128 @@ describe('safe command building and conversion', () => {
   it('applies the configured timeout value and terminates the process', async () => {
     const video = await ffmpeg(input, { timeout: 300 });
     await expect(video.save('/tmp/forced-slow.mp4')).rejects.toMatchObject({ code: 116 });
+  });
+});
+
+describe('remote input headers', () => {
+  const remoteInput = 'https://example.com/media/master.m3u8';
+
+  it('sends configured headers to ffprobe when initializing a remote input', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'node-ffmpeg-headers-probe-'));
+    const log = join(directory, 'invocations.ndjson');
+    await create(remoteInput, {
+      ffmpegPath: fakeFfmpeg,
+      ffprobePath: fakeFfprobe,
+      headers: { Authorization: 'Bearer token-123', 'X-Tenant': 'acme' },
+      env: { ...process.env, INVOCATION_LOG: log },
+    });
+    const invocations = (await readFile(log, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { executable: string; args: string[] });
+    const probe = invocations.find(({ executable }) => executable === 'ffprobe');
+    expect(probe?.args).toContain(remoteInput);
+    expect(probe?.args).toEqual(
+      expect.arrayContaining(['-headers', 'Authorization: Bearer token-123\r\nX-Tenant: acme\r\n']),
+    );
+    const headersIndex = probe?.args.indexOf('-headers') ?? -1;
+    expect(probe?.args.slice(headersIndex, headersIndex + 3)).toEqual([
+      '-headers',
+      'Authorization: Bearer token-123\r\nX-Tenant: acme\r\n',
+      remoteInput,
+    ]);
+  });
+
+  it('applies headers to conversions and frame or audio extraction of remote inputs', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'node-ffmpeg-headers-convert-'));
+    const video = await ffmpeg(remoteInput, {
+      ffmpegPath: fakeFfmpeg,
+      ffprobePath: fakeFfprobe,
+      headers: 'Authorization: Bearer token-123',
+    });
+    const destination = join(directory, 'output.mp4');
+    await video.save(destination);
+    const saveArgs = JSON.parse(await readFile(destination, 'utf8')) as string[];
+    expect(saveArgs.slice(saveArgs.indexOf('-headers'), saveArgs.indexOf('-headers') + 4)).toEqual([
+      '-headers',
+      'Authorization: Bearer token-123\r\n',
+      '-i',
+      remoteInput,
+    ]);
+
+    const audio = await video.fnExtractSoundToMP3(join(directory, 'sound'));
+    const audioArgs = JSON.parse(await readFile(audio, 'utf8')) as string[];
+    expect(
+      audioArgs.slice(audioArgs.indexOf('-headers'), audioArgs.indexOf('-headers') + 4),
+    ).toEqual(['-headers', 'Authorization: Bearer token-123\r\n', '-i', remoteInput]);
+
+    const frames = await video.fnExtractFrameToJPG(join(directory, 'frames'), { number: 1 });
+    const frameArgs = JSON.parse(await readFile(frames[0] ?? '', 'utf8')) as string[];
+    expect(frameArgs).toContain('-headers');
+    expect(frameArgs).toContain(remoteInput);
+  });
+
+  it('previews the header position in getCommand and keeps local inputs untouched', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'node-ffmpeg-headers-local-'));
+    const remote = await ffmpeg(remoteInput, {
+      ffmpegPath: fakeFfmpeg,
+      ffprobePath: fakeFfprobe,
+      headers: { Authorization: 'Bearer token-123' },
+    });
+    const args = remote.getCommand(join(directory, 'out.mp4')).args;
+    expect(args.slice(2, 6)).toEqual([
+      '-headers',
+      'Authorization: Bearer token-123\r\n',
+      '-i',
+      remoteInput,
+    ]);
+
+    // A locally added watermark input receives no headers, only the remote source does.
+    remote.setWatermark(watermark);
+    const watermarked = remote.getCommand(join(directory, 'watermarked.mp4')).args;
+    const watermarkIndex = watermarked.indexOf(watermark);
+    expect(watermarked[watermarkIndex - 1]).toBe('-i');
+    expect(watermarked[watermarkIndex - 2]).toBe(remoteInput);
+
+    // Local files reject `-headers` as an unknown protocol option, so none may be emitted.
+    const local = await ffmpeg(input, {
+      ffmpegPath: fakeFfmpeg,
+      ffprobePath: fakeFfprobe,
+      headers: { Authorization: 'Bearer token-123' },
+    });
+    const localArgs = local.getCommand(join(directory, 'local.mp4')).args;
+    expect(localArgs).not.toContain('-headers');
+  });
+
+  it.each([
+    [{ headers: { 'Bad Name': 'value' } }, 126],
+    [{ headers: { Authorization: 'Bearer x\r\nX-Smuggled: yes' } }, 126],
+    [{ headers: '' }, 123],
+    [{ headers: [] }, 123],
+  ] as const)('rejects invalid header options (%o)', async (settings, code) => {
+    await expect(ffmpeg(remoteInput, settings as unknown as FfmpegSettings)).rejects.toMatchObject({
+      code,
+    });
+  });
+
+  it('supports per-open header overrides on clients', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'node-ffmpeg-headers-client-'));
+    const log = join(directory, 'invocations.ndjson');
+    const client = await createClient({
+      ffmpegPath: fakeFfmpeg,
+      ffprobePath: fakeFfprobe,
+      headers: { Authorization: 'Bearer client-token' },
+      env: { ...process.env, INVOCATION_LOG: log },
+    });
+    await client.open(remoteInput);
+    await client.open(remoteInput, { headers: { Authorization: 'Bearer per-open-token' } });
+    const invocations = (await readFile(log, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { executable: string; args: string[] });
+    const probes = invocations.filter(({ executable }) => executable === 'ffprobe');
+    expect(probes[0]?.args).toContain('Authorization: Bearer client-token\r\n');
+    expect(probes[1]?.args).toContain('Authorization: Bearer per-open-token\r\n');
   });
 });
 

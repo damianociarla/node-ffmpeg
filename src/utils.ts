@@ -9,6 +9,39 @@ const defaultSettings = {
   overwrite: false,
 } as const;
 
+/** RFC 7230 field name token. */
+const headerNamePattern = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+/**
+ * Normalizes the public `headers` setting into the single CRLF-terminated string that the
+ * FFmpeg `-headers` option expects. Header names must be valid HTTP tokens and header values
+ * must not contain line breaks, which prevents injecting additional request headers.
+ */
+export function httpHeaders(value: unknown): string {
+  if (typeof value === 'string') {
+    const raw = value.replace(/\0/g, '').trim();
+    if (!raw) throw renderError('invalid_option_value', 'headers');
+    return raw.endsWith('\r\n') ? raw : `${raw}\r\n`;
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw renderError('invalid_option_value', 'headers');
+  }
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length === 0) throw renderError('invalid_option_value', 'headers');
+  let serialized = '';
+  for (const [name, headerValue] of entries) {
+    if (
+      !headerNamePattern.test(name) ||
+      typeof headerValue !== 'string' ||
+      /[\r\n\0]/.test(headerValue)
+    ) {
+      throw renderError('invalid_header', name);
+    }
+    serialized += `${name}: ${headerValue.trim()}\r\n`;
+  }
+  return serialized;
+}
+
 export function resolveSettings(
   settings: FfmpegSettings = {},
   defaults: { ffmpegPath: string; ffprobePath: string },
@@ -24,6 +57,7 @@ export function resolveSettings(
     'ffmpegPath',
     'ffprobePath',
     'overwrite',
+    'headers',
     'signal',
     'cwd',
     'env',
@@ -82,14 +116,18 @@ export function resolveSettings(
   ) {
     throw renderError('invalid_option_value', 'signal');
   }
+  const headers = settings.headers === undefined ? undefined : httpHeaders(settings.headers);
 
   const ffmpegPath = settings.ffmpegPath ?? defaults.ffmpegPath;
-  return {
+  const resolved: ResolvedSettings = {
     ...defaultSettings,
-    ...settings,
+    // The raw `headers` value is stripped before spreading; only the normalized form is kept.
+    ...(settings as Omit<FfmpegSettings, 'headers'>),
     ffmpegPath,
     ffprobePath: settings.ffprobePath ?? inferFfprobePath(ffmpegPath, defaults.ffprobePath),
   };
+  if (headers !== undefined) resolved.headers = headers;
+  return resolved;
 }
 
 export function resolveOperationSettings(
@@ -100,7 +138,7 @@ export function resolveOperationSettings(
   if (rawSettings === null || typeof rawSettings !== 'object' || Array.isArray(rawSettings)) {
     throw renderError('invalid_option_value', 'settings');
   }
-  const valid = new Set(['encoding', 'timeout', 'maxBuffer', 'overwrite', 'signal']);
+  const valid = new Set(['encoding', 'timeout', 'maxBuffer', 'overwrite', 'signal', 'headers']);
   for (const key of Object.keys(settings)) {
     if (!valid.has(key)) throw renderError('invalid_option_name', key);
   }
